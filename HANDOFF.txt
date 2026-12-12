@@ -1,0 +1,107 @@
+NOCTUA HANDOFF  (keep this file updated with every release)
+Last updated: 2026-12-12   |   Noctua 1.0.35.1   |   Installer 2.1.1
+
+HOW TO RESUME AFTER A WORKSPACE RESET
+1. The user uploads Noctua.zip and/or NoctuaInstaller.zip (they unpack to the repo layout, no wrapper folder).
+   Extract both into /home/claude/campus-native/ (wpf/, installer/, .github/workflows/, README.txt, HANDOFF.txt).
+2. Read this file, then README.txt (version history) and wpf/CHANGELOG.txt.
+3. Continue from "Open items" below.
+
+WHAT THE PROJECT IS
+- Noctua (formerly "Campus Midnight"): desktop app, .NET 8, UI built in code, self-contained single-file Noctua.exe.
+  Signs into Infinite Campus: grades, assignments, schedule, Now, inbox/announcements, attendance, documents, tools, settings.
+- User's GitHub repo: Kenbob089/campusclient. Do NOT push to it without permission. The workspace cannot compile: the user builds
+  with GitHub Actions and pastes errors back. Always say the code is uncompiled and untested.
+- Repo layout: wpf/ (app, project file wpf/CampusMidnight.csproj, AssemblyName Noctua, RootNamespace CampusMidnight),
+  installer/ (NoctuaSetup.csproj), .github/workflows/build-noctua.yml and build-installer.yml, README.txt, HANDOFF.txt.
+
+USER'S STANDING RULES (also saved in memory /preferences.md)
+- Do not use agents/subagents (they hit the usage limit).
+- Always send ONLY the latest zips and tell the user to use only those. Two separate zips, named:
+    Noctua.zip           = wpf/ + .github/workflows/build-noctua.yml + README.txt + HANDOFF.txt (+ CHANGELOG is inside wpf/)
+    NoctuaInstaller.zip  = installer/ + .github/workflows/build-installer.yml
+  Build them from /home/claude/campus-native:
+    rm -rf wpf/obj wpf/bin installer/obj installer/bin
+    cd /home/claude && rm -f Noctua.zip NoctuaInstaller.zip
+    cd campus-native && zip -rq ../Noctua.zip wpf .github/workflows/build-noctua.yml README.txt HANDOFF.txt
+    zip -rq ../NoctuaInstaller.zip installer .github/workflows/build-installer.yml
+  Send with SendUserFile (display attach). Only send the zip(s) that changed.
+- Always state the code is uncompiled/untested. Do not reproduce third-party brand logos.
+- Versioning: Noctua v1.0.<N>, N = number of updates (const Updates in wpf/PagesSettings.cs, <Version> in wpf/CampusMidnight.csproj).
+  Bug-fix-only update adds a fourth number (1.0.N.1, N.2...). Feature update bumps N. Installer has its own version (NoctuaSetup.csproj).
+- Every release: bump version, add an entry to wpf/CHANGELOG.txt (it is shown in-app and in the installer and published to GitHub),
+  add a note to README.txt, update this file.
+
+RELEASES / BUILD
+- build-noctua.yml: publishes the exe plus version.txt (read from the csproj) and changelog.txt (copy of wpf/CHANGELOG.txt) to the
+  GitHub release "latest" of Kenbob089/campusclient. Run it before the installer or updater can see a new version.
+  (Verified on 2026-11-24: version.txt = 1.0.35 and changelog.txt are on the release.)
+- build-installer.yml: builds installer/ (net48) into release "installer-latest" (NoctuaSetup.exe).
+- Release URLs: https://github.com/Kenbob089/campusclient/releases/download/latest/{Noctua.exe,version.txt,changelog.txt}
+
+APP ARCHITECTURE (wpf/)
+- WPF built in code. App.xaml styles; DynamicResource brushes (Bg0-Bg5, T1-T3, Line, Line2, Acc, AccText, AccSoft, AccDeep, AccOn,
+  Good/Ok/Warn/Bad(+Soft), CardBg). Theme.Compute/Push, ThemeDef, Theme.All. Custom theme hidden until the version text is tapped 8 times.
+- MainWindow is a sealed partial class spread over MainWindow.cs, Pages*.cs, Tray.cs, Notify.cs, CampusWeb.cs, PagesFull.cs, PagesUpdate.cs...
+- NewWindow(title, content, w, h) makes themed child windows (scaled by cfg.Zoom). UI.Text/Wrap/Btn/Row/Margin helpers in Ui/UI.cs.
+  Button styles: "Pill", "Ghost", "Flat". Settings page uses Live(...) hosts and Toggle(...).
+- Settings: Core/Store.cs, key=value lines (add a field, a load line and a save line). Disk.Dir() = data folder:
+    installed by the installer  -> Noctua\Data next to Noctua\App (marker file installed.marker in the root; first run copies
+                                   %APPDATA%\Noctua over, skipping the webview folder)
+    portable                    -> %APPDATA%\Noctua
+  Disk.Installed is also true for the first installer's flat layout (exe directly in LocalAppData\Programs\Noctua).
+- Core/Api.cs (endpoints, remembered working addresses, Legacy toggle, Seen/SeenList), Core/Model.cs, Core/Attend.cs, Core/Demo.cs
+  (demo accounts demo / demo2, password midnight), Core/Sched.cs (schedule engine), Core/Updater.cs (updater core).
+- Notifications: Notify(title, body, go) -> AddNote + PushToast (tray balloon, in-app toast, or full screen toast).
+- Full screen Now mode: PagesFull.cs (F11 on the Now page, EnterFs/ExitFs, fsOn).
+- Single instance: named Mutex "CampusMidnight.SingleInstance"; a second launch sets the EventWaitHandle "CampusMidnight.Show" and
+  quits; the running copy calls BringToFront(). Tray menu: Open Noctua, Open Now view (OpenNowView), Quit.
+- Document windows: OpenCampusWindow(page, doc:true) always opens a new window; other Campus links reuse one window.
+- Updates (PagesUpdate.cs + Core/Updater.cs): checks version.txt/changelog.txt on the release every 10 min (first check 8 s after start),
+  Settings > Updates section (Check now, Update now, What's new, auto-update toggle). Download goes to Noctua.exe.new, apply renames the
+  running exe to Noctua.exe.<pid>.old, moves the new one in, starts it with "--updated --wait <pid> [--hidden]", then closes.
+  Auto-update applies when idle (3 min if the window is in use, 1 min if hidden/minimized) via GetLastInputInfo. In full screen
+  Now mode it only sends an "Update ready" notification. After an update: "Update complete" notification.
+- Version text shown to the user = Updater.CurrentText (4th number shown only when not zero). AppVersion uses it.
+
+INSTALLER ARCHITECTURE (installer/)
+- .NET Framework 4.8 WPF exe (tiny, opens instantly; 4.8 is built into Windows 10/11). Code-only UI, custom title bar via WindowChrome
+  in the window colours, follows Windows light/dark (light = black accent, dark = Noctua blue), banner.png on welcome/done screens,
+  app-logo.png bottom right, footer note "Installs for current user only".
+- Program.cs (crash handler writes %TEMP%\NoctuaSetup-error.txt), SetupWindow.cs (screens: Welcome with stacked version cards + What's new,
+  Changelog, Source (download or local file), Options, Working, Done, Failed, Uninstall confirm), Inst.cs (all file/registry work).
+- Per-user only, no admin. Layout: %LOCALAPPDATA%\Programs\Noctua\App\{Noctua.exe,Uninstall.exe}, ...\Data, ...\installed.marker.
+  Shortcuts (Start menu, optional desktop), optional HKCU Run entry, HKCU Uninstall key. Closes a running Noctua first and says so.
+  Uninstall.exe is a copy of the installer run with /uninstall; the app folder is removed after exit via a hidden cmd.
+- Lesson: awaits started before the WPF dispatcher runs resume on a thread-pool thread. Start async work in Loaded and finish UI
+  work with Dispatcher.InvokeAsync.
+- C# for net48: no Environment.ProcessPath (use Inst.Self), no File.Move(a,b,true).
+
+GOTCHAS
+- UI.Margin<T> needs a FrameworkElement. Avoid CS0136 name clashes in lambdas. System.Collections.IList fully qualified in Api.cs.
+- Tray.cs lacks some usings. Popups/ContextMenus are separate HWNDs scaled via UI.Zoom.
+- IsHitTestVisible=false on a parent disables its children (caused the tour button bug).
+- Python edits must keep the UTF-8 BOM on files that have it (Store.cs etc.).
+
+OPEN ITEMS / UNCONFIRMED (waiting on the user's builds)
+- Everything since v1.0.33.2 is uncompiled. Expect possible build errors from: Core/Updater.cs, PagesUpdate.cs, Tray.cs (OpenNowView),
+  App.xaml.cs (second-launch listener), CampusWeb.cs (doc windows), the net48 installer (SetupWindow.cs, Inst.cs).
+- Installer 2.1.1 fixed a "different thread owns it" crash; confirm it now opens, shows the GitHub version, installs, updates, uninstalls.
+- Not yet verified by the user: in-app update swap and auto-restart, "Open Now view", second launch showing the window,
+  documents in separate windows, text box hint alignment (three attempts so far).
+- Documents data may still be empty (real list address unknown; report/all guessed; diagnostics show shape).
+- Attendance event field names were guessed (diagnostics print AttFields).
+
+RELEASE LOG (newest first; full detail in wpf/CHANGELOG.txt and README.txt)
+- v1.0.36 + installer 2.1.2 (2026-12-12, uncompiled): notification panel uses Custom popup placement; assignment comment chip + debounced search (Pages.cs/PageKit.cs);
+  document icons/year/category (Model.cs Doc.Year/Category, PagesInbox.cs PageDocs); doc windows centred on owner; More window (More.cs, Api.MoreInfo guesses
+  endpoints, demo data in Demo.MoreInfo); rich inbox text (Ui/Rich.cs, Msg.Html, Api.MessageBody html overload); Sched.DayKind/SuffixOf/KeyOf smarter;
+  setup classes auto-fill once per term (suAutoTerms); rotation wording; PeriodNames default 1; icon locked behind cfg.Unlocked; AppUserModelID "Noctua.App";
+  workflow renamed build-noctua.yml, releases tag "latest" (+ "wpf-latest" legacy mirror), title/notes from csproj + CHANGELOG; changelog pruned to v1.0.30+.
+  User must delete old .github/workflows/build-wpf.yml from the repo. Folder wpf/ keeps its name. Real Campus "More"/document year endpoints are guesses.
+- 1.0.35.1 + installer 2.1.1 (bug fix): installer thread crash; update results marshalled to the UI thread.
+- 1.0.35 + installer 2.1.0: What's new, bug-fix number shown, multiple document windows, installed label fix, update error reasons,
+  full screen "update ready" notice, second launch opens the window, tray "Open Now view", installer rebuilt on net48 with light/dark,
+  stacked cards, banner, changelog screen.
+- 1.0.34 + installer 2.0.0: in-app updater, installed Data folder layout, installer screens, local file install.
+- 1.0.33.x and earlier: see README.txt.
