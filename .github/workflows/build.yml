@@ -1,0 +1,68 @@
+name: Build Noctua
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'wpf/**'
+      - '.github/workflows/build-noctua.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish one self-contained exe (no .NET install needed to run it)
+        run: dotnet publish wpf/CampusMidnight.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o dist
+
+      - name: Write version.txt, changelog.txt and the release notes
+        shell: pwsh
+        run: |
+          # the version comes from the project file and the notes from the newest block of the changelog, so nothing here changes per release
+          $v = (Select-Xml -Path wpf/CampusMidnight.csproj -XPath '//Version').Node.InnerText.Trim()
+          Set-Content -Path dist/version.txt -Value $v -NoNewline
+          Copy-Item wpf/CHANGELOG.txt dist/changelog.txt
+          $lines = Get-Content wpf/CHANGELOG.txt
+          $notes = @()
+          $started = $false
+          foreach ($l in $lines) {
+            if (-not $started) { if ($l.Trim().Length -gt 0) { $started = $true } else { continue } }
+            if ($l.Trim().Length -eq 0) { break }
+            $notes += $l
+          }
+          # the first line is the heading ("v1.0.36 (bug fix)"): it is dropped because the title already has the version
+          if ($notes.Count -gt 0 -and $notes[0] -match '^v\d') { $notes = $notes[1..($notes.Count - 1)] }
+          if ($notes.Count -eq 0) { $notes = @("Noctua $v") }
+          $notes += ""
+          $notes += "Download **Noctua.exe**, or use the installer from the installer-latest release."
+          Set-Content -Path dist/release-notes.md -Value ($notes -join "`n") -Encoding utf8
+          Add-Content -Path $env:GITHUB_ENV -Value "NOCTUA_VERSION=$v"
+
+      - name: Keep the exe as a build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Noctua
+          path: dist/*.exe
+
+      - name: Publish the "latest" release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = "dist/Noctua.exe"
+          $title = "Noctua v$env:NOCTUA_VERSION"
+          # "latest" is what Noctua and the installer read. "wpf-latest" is kept as a copy only so copies from before v1.0.36 can still update.
+          foreach ($tag in @("latest", "wpf-latest")) {
+            gh release delete $tag --yes --cleanup-tag 2>$null
+            $global:LASTEXITCODE = 0
+            gh release create $tag $exe dist/version.txt dist/changelog.txt --title $title --notes-file dist/release-notes.md
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
