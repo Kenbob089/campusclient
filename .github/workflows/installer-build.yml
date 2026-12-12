@@ -36,4 +36,4 @@ jobs:
         run: |
           gh release delete installer-latest --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create installer-latest dist-setup/NoctuaSetup.exe --title "Noctua installer" --notes "Per-user installer. Downloads the newest Noctua from the wpf-latest release, adds Start menu and desktop shortcuts, and registers an uninstaller. No administrator rights needed."
+          gh release create installer-latest dist-setup/NoctuaSetup.exe --title "Noctua installer" --notes "Per-user installer. Downloads the newest Noctua from the latest release, adds Start menu and desktop shortcuts, and registers an uninstaller. No administrator rights needed."
