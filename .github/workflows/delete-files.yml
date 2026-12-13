@@ -1,0 +1,34 @@
+name: Delete all files (keep workflows)
+
+# Run this by hand before uploading a new set of files. It removes every file in the repository except the ones in
+# .github/workflows, so nothing old is left behind. Type DELETE in the box to confirm.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type DELETE to remove every file except .github/workflows'
+        required: true
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  clean:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.inputs.confirm == 'DELETE' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Remove everything except the workflows
+        run: |
+          git ls-files -z | grep -zv '^\.github/workflows/' | xargs -0 --no-run-if-empty git rm -q -f --
+          git status --short | head -50
+
+      - name: Commit and push
+        run: |
+          if git diff --cached --quiet; then echo "Nothing to delete."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Remove all files except workflows (ready for a fresh upload)"
+          git push
