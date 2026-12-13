@@ -1,0 +1,583 @@
+﻿using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace CampusMidnight
+{
+    // The "More" pages of the Campus portal. Nothing here is assumed: Noctua opens the portal in the background (signed in), finds the
+    // More menu, reads every page in it, and shows the pages and the portal's own menu links.
+    partial class MainWindow
+    {
+        public class MoreLink { public string Text { get; set; } public string Href { get; set; } }
+        public class MorePage { public string Title { get; set; } public string Href { get; set; } public string Body { get; set; } public bool Done { get; set; } public string Note { get; set; } }
+        public class MoreData { public List<MorePage> Pages { get; set; } public List<MoreLink> Links { get; set; } public string When { get; set; } }
+
+        MoreData moreData = new MoreData { Pages = new List<MorePage>(), Links = new List<MoreLink>(), When = "" };
+        public readonly List<string> moreDiag = new List<string>();
+        bool moreBusy;
+        string moreStatus = "";
+        int moreSel;
+        Window moreWin;
+        ContentControl moreNavHost, moreBodyHost;
+        TextBlock moreTitle;
+
+        string MoreCachePath() { return Disk.At("more2-" + Disk.SafeName((api != null ? api.Host : "") + "-" + (current != null ? current.Id : "")) + ".json"); }
+
+        void MoreLoadCache()
+        {
+            try
+            {
+                string p = MoreCachePath();
+                if (!File.Exists(p)) return;
+                MoreData d = System.Text.Json.JsonSerializer.Deserialize<MoreData>(File.ReadAllText(p, Encoding.UTF8));
+                if (d != null && d.Pages != null && d.Pages.Count > 0) { moreData = d; if (moreData.Links == null) moreData.Links = new List<MoreLink>(); }
+            }
+            catch (Exception) { }
+        }
+
+        void MoreSaveCache()
+        {
+            try { File.WriteAllText(MoreCachePath(), System.Text.Json.JsonSerializer.Serialize(moreData), Encoding.UTF8); } catch (Exception) { }
+        }
+
+        // ---------------------------------------------------------------- the window
+        void OpenMoreInfo()
+        {
+            if (moreWin != null) { try { moreWin.Activate(); if (moreWin.WindowState == WindowState.Minimized) moreWin.WindowState = WindowState.Normal; return; } catch (Exception) { moreWin = null; } }
+            moreNavHost = new ContentControl();
+            moreBodyHost = new ContentControl();
+            moreBodyHost.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            moreTitle = UI.Text("", 22, "T1", true);
+            Button refresh = UI.Btn("Look again", "Ghost", delegate { MoreDiscover(true); });
+            refresh.VerticalAlignment = VerticalAlignment.Center;
+            Button openC = UI.Btn("Open in Campus", "Ghost", delegate { MoreOpenSelected(); });
+            openC.VerticalAlignment = VerticalAlignment.Center;
+            openC.Margin = new Thickness(8, 0, 0, 0);
+            Grid head = UI.Cols(1, 0, 0);
+            UI.At(head, moreTitle, 0);
+            UI.At(head, refresh, 1);
+            UI.At(head, openC, 2);
+            head.Margin = new Thickness(0, 0, 0, 16);
+            StackPanel right = new StackPanel();
+            right.Margin = new Thickness(28, 22, 28, 28);
+            right.Children.Add(head);
+            right.Children.Add(moreBodyHost);
+
+            Border navBox = new Border();
+            navBox.SetResourceReference(Border.BackgroundProperty, "Bg1");
+            navBox.SetResourceReference(Border.BorderBrushProperty, "Line");
+            navBox.BorderThickness = new Thickness(0, 0, 1, 0);
+            navBox.Child = UI.Scroll(moreNavHost);
+
+            Grid all = new Grid();
+            ColumnDefinition c0 = new ColumnDefinition(); c0.Width = new GridLength(280);
+            ColumnDefinition c1 = new ColumnDefinition(); c1.Width = new GridLength(1, GridUnitType.Star);
+            all.ColumnDefinitions.Add(c0); all.ColumnDefinitions.Add(c1);
+            UIElement rs = UI.Scroll(right);
+            Grid.SetColumn(navBox, 0); Grid.SetColumn(rs, 1);
+            all.Children.Add(navBox); all.Children.Add(rs);
+            all.LayoutTransform = new ScaleTransform(cfg.Zoom, cfg.Zoom);
+
+            moreWin = NewWindow("More", new Grid(), 1000, 720);
+            moreWin.Content = all;
+            moreWin.Closed += delegate { moreWin = null; moreNavHost = null; moreBodyHost = null; moreTitle = null; };
+            moreSel = 0;
+            if (moreData.Pages.Count == 0) MoreLoadCache();
+            MoreDraw();
+            moreWin.Show();
+            // nothing read yet (or a week old): look through the portal
+            bool stale = moreData.Pages.Count == 0 || string.IsNullOrEmpty(moreData.When) || (DateTime.Now - ParseWhen(moreData.When)).TotalDays > 7;
+            if (stale && !moreBusy) MoreDiscover(false);
+        }
+
+        static DateTime ParseWhen(string s) { DateTime d; return DateTime.TryParse(s, null, System.Globalization.DateTimeStyles.RoundtripKind, out d) ? d : DateTime.MinValue; }
+
+        void MoreOpenSelected()
+        {
+            if (moreSel >= 0 && moreSel < moreData.Pages.Count && !string.IsNullOrEmpty(moreData.Pages[moreSel].Href) && api != null && !api.IsDemo)
+                OpenCampusWindow(MorePathOf(moreData.Pages[moreSel].Href));
+            else OpenSite();
+        }
+
+        // a full address inside Noctua's Campus window is passed on as a path
+        string MorePathOf(string href)
+        {
+            try
+            {
+                Uri u = new Uri(href);
+                if (api != null && string.Equals(u.Host, new Uri(api.Origin).Host, StringComparison.OrdinalIgnoreCase)) return u.PathAndQuery;
+            }
+            catch (Exception) { }
+            return "";
+        }
+
+        Border MoreNavRow(string glyph, string label, bool selected, bool quick, Action go)
+        {
+            Grid g = UI.Cols(0, 1);
+            Border ib = new Border();
+            ib.Width = 30; ib.Height = 30; ib.CornerRadius = new CornerRadius(8);
+            ib.Margin = new Thickness(0, 0, 10, 0);
+            ib.SetResourceReference(Border.BackgroundProperty, quick ? "Bg4" : "AccSoft");
+            TextBlock ig = new TextBlock();
+            ig.Text = glyph;
+            ig.FontFamily = new FontFamily("Segoe MDL2 Assets");
+            ig.FontSize = 14;
+            ig.HorizontalAlignment = HorizontalAlignment.Center;
+            ig.VerticalAlignment = VerticalAlignment.Center;
+            ig.SetResourceReference(TextBlock.ForegroundProperty, quick ? "T2" : "AccText");
+            ib.Child = ig;
+            UI.At(g, ib, 0);
+            TextBlock t = UI.Text(label, 13.5, "T1", false);
+            t.VerticalAlignment = VerticalAlignment.Center;
+            t.TextTrimming = TextTrimming.CharacterEllipsis;
+            UI.At(g, t, 1);
+            Border row = new Border();
+            row.CornerRadius = new CornerRadius(10);
+            row.Padding = new Thickness(8, 7, 8, 7);
+            row.Margin = new Thickness(0, 1, 0, 1);
+            if (selected) row.SetResourceReference(Border.BackgroundProperty, "Bg3"); else row.Background = Brushes.Transparent;
+            row.Cursor = System.Windows.Input.Cursors.Hand;
+            row.Child = g;
+            row.MouseLeftButtonUp += delegate { go(); };
+            return row;
+        }
+
+        static string MoreGlyph(string title)
+        {
+            string t = (title ?? "").ToLowerInvariant();
+            if (t.Contains("address")) return "";
+            if (t.Contains("assess") || t.Contains("test")) return "";
+            if (t.Contains("behav") || t.Contains("discipline")) return "";
+            if (t.Contains("contact")) return "";
+            if (t.Contains("demograph")) return "";
+            if (t.Contains("family") || t.Contains("household")) return "";
+            if (t.Contains("health") || t.Contains("nurse")) return "";
+            if (t.Contains("locker")) return "";
+            if (t.Contains("transport") || t.Contains("bus")) return "";
+            if (t.Contains("it ") || t.Contains("technology") || t.Contains("device")) return "";
+            if (t.Contains("gpa")) return "";
+            if (t.Contains("fee") || t.Contains("pay")) return "";
+            return "";
+        }
+
+        static string LinkGlyph(string title)
+        {
+            string t = (title ?? "").ToLowerInvariant();
+            if (t.Contains("today") || t.Contains("home")) return "";
+            if (t.Contains("message")) return "";
+            if (t.Contains("calendar")) return "";
+            if (t.Contains("assign")) return "";
+            if (t.Contains("grade")) return "";
+            if (t.Contains("attend")) return "";
+            if (t.Contains("schedule")) return "";
+            if (t.Contains("document")) return "";
+            if (t.Contains("more")) return "";
+            return "";
+        }
+
+        void MoreDraw()
+        {
+            if (moreNavHost == null) return;
+            StackPanel nav = new StackPanel();
+            nav.Margin = new Thickness(14, 18, 14, 18);
+            nav.Children.Add(UI.Margin(UI.Text("More", 22, "T1", true), 8, 0, 0, 0));
+            string who = current != null ? current.Name : "";
+            nav.Children.Add(UI.Margin(UI.Text(who.Length > 0 ? who : "Campus portal", 12.5, "T3", false), 8, 2, 0, 14));
+            nav.Children.Add(UI.Margin(UI.Text("PAGES", 11, "T3", true), 8, 0, 0, 4));
+            if (moreData.Pages.Count == 0)
+            {
+                nav.Children.Add(UI.Margin(UI.Wrap(moreBusy ? (moreStatus.Length > 0 ? moreStatus : "Looking through Campus…") : "No pages found yet.", 12.5, "T3"), 8, 4, 8, 4));
+            }
+            for (int i = 0; i < moreData.Pages.Count; i++)
+            {
+                int ii = i;
+                MorePage mp = moreData.Pages[i];
+                nav.Children.Add(MoreNavRow(MoreGlyph(mp.Title), mp.Title, i == moreSel, false, delegate { moreSel = ii; MoreDraw(); }));
+            }
+            if (moreBusy && moreData.Pages.Count > 0) nav.Children.Add(UI.Margin(UI.Wrap(moreStatus, 12, "T3"), 8, 6, 8, 0));
+            nav.Children.Add(UI.Margin(UI.Text("QUICK LINKS", 11, "T3", true), 8, 18, 0, 4));
+            nav.Children.Add(MoreNavRow("", "Open Campus", false, true, delegate { OpenSite(); }));
+            foreach (MoreLink l in moreData.Links)
+            {
+                MoreLink ll = l;
+                nav.Children.Add(MoreNavRow(LinkGlyph(l.Text), l.Text, false, true, delegate
+                {
+                    string path = MorePathOf(ll.Href);
+                    if (path.Length > 0) OpenCampusWindow(path); else OpenSite();
+                }));
+            }
+            nav.Children.Add(MoreNavRow("", "Open Campus in my browser", false, true, delegate { OpenSiteExternal(); }));
+            moreNavHost.Content = nav;
+
+            if (moreSel >= moreData.Pages.Count) moreSel = 0;
+            if (moreData.Pages.Count == 0)
+            {
+                if (moreTitle != null) moreTitle.Text = "More";
+                moreBodyHost.Content = UI.Card(UI.Wrap(moreBusy ? (moreStatus.Length > 0 ? moreStatus : "Looking through Campus…") : "Noctua didn't find a More menu in your Campus portal. You can still open Campus from the quick links.", 13.5, "T3"), 20);
+                return;
+            }
+            MorePage sel = moreData.Pages[moreSel];
+            if (moreTitle != null) moreTitle.Text = sel.Title;
+            moreBodyHost.Content = sel.Done ? MoreBody(sel) : UI.Card(UI.Wrap("Reading " + sel.Title + "…", 13.5, "T3"), 20);
+        }
+
+        // the page's text, shown as label and value rows where the page is laid out that way
+        UIElement MoreBody(MorePage mp)
+        {
+            StackPanel col = new StackPanel();
+            string body = (mp.Body ?? "").Replace("\r", "");
+            string[] lines = body.Split('\n');
+            List<string> clean = new List<string>();
+            foreach (string raw in lines) { string t = raw.TrimEnd(); if (t.Trim().Length > 0) clean.Add(t); }
+            if (clean.Count == 0)
+            {
+                col.Children.Add(UI.Card(UI.Col(
+                    UI.Text(mp.Title, 15, "T1", true),
+                    UI.Margin(UI.Wrap(mp.Note != null && mp.Note.Length > 0 ? mp.Note : "Nothing was shown on this page.", 13, "T3"), 0, 6, 0, 12),
+                    UI.Btn("Open in Campus", "Pill", delegate { MoreOpenSelected(); })), 20));
+                return col;
+            }
+            StackPanel card = new StackPanel();
+            for (int i = 0; i < clean.Count; i++)
+            {
+                string line = clean[i].Trim();
+                string[] cells = clean[i].Split('\t');
+                List<string> cs = new List<string>();
+                foreach (string c in cells) if (c.Trim().Length > 0) cs.Add(c.Trim());
+                if (cs.Count == 2)
+                {
+                    card.Children.Add(MoreKV(cs[0], cs[1]));
+                }
+                else if (cs.Count > 2)
+                {
+                    Grid g = new Grid();
+                    foreach (string c in cs) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    for (int k = 0; k < cs.Count; k++) { TextBlock tb = UI.Wrap(cs[k], 13, k == 0 ? "T1" : "T2"); tb.Margin = new Thickness(0, 4, 10, 4); UI.At(g, tb, k); }
+                    card.Children.Add(g);
+                }
+                else if (line.EndsWith(":") && i + 1 < clean.Count && clean[i + 1].IndexOf('\t') < 0 && !clean[i + 1].Trim().EndsWith(":"))
+                {
+                    card.Children.Add(MoreKV(line.TrimEnd(':'), clean[i + 1].Trim()));
+                    i++;
+                }
+                else if (line.Length <= 38 && !Regex.IsMatch(line, @"[.!?]$") && (i + 1 >= clean.Count || clean[i + 1].Trim().Length > 0))
+                {
+                    card.Children.Add(UI.Margin(UI.Text(line, 14, "T1", true), 0, card.Children.Count == 0 ? 0 : 14, 0, 4));
+                }
+                else card.Children.Add(UI.Margin(UI.Wrap(line, 13.5, "T2"), 0, 3, 0, 3));
+            }
+            col.Children.Add(UI.Card(card, 20));
+            return col;
+        }
+
+        UIElement MoreKV(string label, string value)
+        {
+            Grid r = UI.Cols(0, 1);
+            r.Margin = new Thickness(0, 4, 0, 4);
+            TextBlock l = UI.Text(label, 13, "T3", false);
+            l.Width = 200;
+            l.TextWrapping = TextWrapping.Wrap;
+            l.VerticalAlignment = VerticalAlignment.Top;
+            UI.At(r, l, 0);
+            UI.At(r, UI.Wrap(value, 13.5, "T1"), 1);
+            return r;
+        }
+
+        // ---------------------------------------------------------------- finding the pages
+        void MoreSetStatus(string s)
+        {
+            moreStatus = s;
+            if (moreNavHost != null) MoreDraw();
+        }
+
+        const string MoreCollectScript = "(function(){var out=[],seen={};function add(e){var t=(e.innerText||e.textContent||'').replace(/\\s+/g,' ').trim();if(!t||t.length>45)return;var h='';try{h=e.href||''}catch(x){}var k=t+'|'+h;if(seen[k])return;seen[k]=1;out.push({t:t,h:h,v:(e.offsetParent!==null)?1:0});}"
+            + "function walk(r){var els=r.querySelectorAll('a,[role=menuitem],[role=link],[role=tab],button,li');for(var i=0;i<els.length;i++){add(els[i]);}var all=r.querySelectorAll('*');for(var j=0;j<all.length;j++){if(all[j].shadowRoot)walk(all[j].shadowRoot);}}"
+            + "walk(document);var f=document.querySelectorAll('iframe');for(var q=0;q<f.length;q++){try{walk(f[q].contentDocument)}catch(e){}}return JSON.stringify(out);})()";
+
+        const string MoreReadScript = "(function(){function t(d){try{var m=d.querySelector('main,[role=main],.content-area,#content');return (m||d.body).innerText||''}catch(e){return ''}}var s=t(document);var f=document.querySelectorAll('iframe');for(var i=0;i<f.length;i++){try{s+='\\n'+t(f[i].contentDocument)}catch(e){}}return s;})()";
+
+        class RawLink { public string t { get; set; } public string h { get; set; } public int v { get; set; } }
+
+        static async Task<List<RawLink>> MoreCollect(WebView2 wv)
+        {
+            List<RawLink> res = new List<RawLink>();
+            try
+            {
+                string raw = await wv.CoreWebView2.ExecuteScriptAsync(MoreCollectScript);
+                string json = System.Text.Json.JsonSerializer.Deserialize<string>(raw);
+                if (!string.IsNullOrEmpty(json)) res = System.Text.Json.JsonSerializer.Deserialize<List<RawLink>>(json) ?? res;
+            }
+            catch (Exception) { }
+            return res;
+        }
+
+        static async Task<string> MoreRead(WebView2 wv)
+        {
+            string last = "";
+            for (int i = 0; i < 14; i++)
+            {
+                await Task.Delay(900);
+                try
+                {
+                    string raw = await wv.CoreWebView2.ExecuteScriptAsync(MoreReadScript);
+                    string t = System.Text.Json.JsonSerializer.Deserialize<string>(raw) ?? "";
+                    if (t.Trim().Length > 20 && t == last) return t;   // the page stopped changing
+                    last = t;
+                }
+                catch (Exception) { }
+            }
+            return last;
+        }
+
+        static async Task MoreNavigate(WebView2 wv, string url)
+        {
+            TaskCompletionSource<bool> done = new TaskCompletionSource<bool>();
+            EventHandler<CoreWebView2NavigationCompletedEventArgs> h = delegate { done.TrySetResult(true); };
+            wv.CoreWebView2.NavigationCompleted += h;
+            wv.CoreWebView2.Navigate(url);
+            await Task.WhenAny(done.Task, Task.Delay(20000));
+            wv.CoreWebView2.NavigationCompleted -= h;
+        }
+
+        static async Task<bool> MoreClick(WebView2 wv, string label)
+        {
+            string script = "(function(t){function walk(root){var all=root.querySelectorAll('a,button,[role=menuitem],[role=link],[role=tab],li,span,div');for(var i=0;i<all.length;i++){var e=all[i];var x=(e.innerText||'').replace(/\\s+/g,' ').trim().toLowerCase();if(x===t&&e.children.length<=3&&e.offsetParent!==null){e.click();return 'ok';}}for(var j=0;j<root.querySelectorAll('*').length;j++){var s=root.querySelectorAll('*')[j];if(s.shadowRoot){var r=walk(s.shadowRoot);if(r)return r;}}return '';}return walk(document);})("
+                + System.Text.Json.JsonSerializer.Serialize(label.ToLowerInvariant()) + ")";
+            try
+            {
+                string raw = await wv.CoreWebView2.ExecuteScriptAsync(script);
+                return raw != null && raw.Contains("ok");
+            }
+            catch (Exception) { return false; }
+        }
+
+        static readonly Regex MoreKnown = new Regex("address|assessment|behavior|contact|demograph|family|health|locker|transport|information|gpa|fee|immuniz|test", RegexOptions.IgnoreCase);
+
+        async void MoreDiscover(bool force)
+        {
+            if (moreBusy) return;
+            if (api == null) return;
+            moreBusy = true;
+            MoreSetStatus("Looking through Campus…");
+            Window w = null;
+            try
+            {
+                if (api.IsDemo) { MoreDemo(); return; }
+                w = new Window();
+                w.Width = 1100; w.Height = 800;
+                w.WindowStartupLocation = WindowStartupLocation.Manual;
+                w.Left = -12000; w.Top = -12000;
+                w.ShowInTaskbar = false; w.ShowActivated = false; w.WindowStyle = WindowStyle.None;
+                WebView2 wv = new WebView2();
+                w.Closed += delegate { KillWeb(wv); };
+                w.Content = wv;
+                w.Show();
+                await PrepareWeb(wv);
+                await MoreNavigate(wv, CampusUrl("home"));
+                await Task.Delay(4500);
+
+                string role = api.Portal == "parents" ? "parent" : "student";
+                string giPath = "/campus/apps/portal/" + role + "/general-info/";
+                string app = string.IsNullOrEmpty(api.AppName) ? "" : "appName=" + Uri.EscapeDataString(api.AppName);
+                moreDiag.Clear();
+
+                // the portal's own menu (quick links), read from the home page
+                await MoreNavigate(wv, CampusUrl("home"));
+                await Task.Delay(4500);
+                List<MoreLink> links = new List<MoreLink>();
+                HashSet<string> seenText = new HashSet<string>();
+                string host = new Uri(api.Origin).Host;
+                foreach (RawLink r in await MoreCollect(wv))
+                {
+                    if (r.v != 1 || string.IsNullOrEmpty(r.h) || !r.h.Contains(host) || r.h.EndsWith("#") || r.t.Length < 3) continue;
+                    if (r.h.Contains("/general-info/")) continue;
+                    if (Regex.IsMatch(r.t, "^(sign out|log ?out|help|skip|close|menu|search|home page|campus)", RegexOptions.IgnoreCase)) continue;
+                    if (seenText.Add(r.t.ToLowerInvariant())) links.Add(new MoreLink { Text = r.t, Href = r.h });
+                }
+                moreDiag.Add("menu links found: " + links.Count);
+
+                // the More page itself: its tabs. The usual ones exist on every Campus; custom tabs are found by their address.
+                MoreSetStatus("Opening the More page\u2026");
+                await MoreNavigate(wv, CampusUrl("general-info"));
+                await Task.Delay(4500);
+                List<MorePage> pages = new List<MorePage>();
+                HashSet<string> keys = new HashSet<string>();
+                string[] defaults = new string[] { "address-information", "assessments", "behavior", "contact-list", "demographics", "family-information", "health", "lockers", "transportation" };
+                foreach (string d in defaults)
+                {
+                    keys.Add(d);
+                    pages.Add(new MorePage { Title = MoreTitleOf(d), Href = api.Origin + giPath + d + (app.Length > 0 ? "?" + app : ""), Body = "", Done = false });
+                }
+                List<RawLink> onMore = await MoreCollect(wv);
+                moreDiag.Add("More page elements: " + onMore.Count);
+                foreach (RawLink r in onMore)
+                {
+                    if (string.IsNullOrEmpty(r.h)) continue;
+                    int gi = r.h.IndexOf("/general-info/", StringComparison.OrdinalIgnoreCase);
+                    if (gi < 0) continue;
+                    string tail = r.h.Substring(gi + 14);
+                    string slug = Regex.Match(tail, @"^[^?#]+").Value.TrimEnd('/');
+                    if (slug.Length == 0) continue;
+                    if (slug.StartsWith("custom-tab", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string title = "";
+                        Match tn = Regex.Match(tail, @"[?&]toolName=([^&#]+)");
+                        if (tn.Success) title = Uri.UnescapeDataString(tn.Groups[1].Value.Replace('+', ' '));
+                        if (title.Length == 0) title = r.t;
+                        if (keys.Add(slug + "|" + title)) pages.Add(new MorePage { Title = title, Href = r.h, Body = "", Done = false });
+                    }
+                    else if (!keys.Contains(slug))
+                    {
+                        keys.Add(slug);
+                        pages.Add(new MorePage { Title = r.t.Length > 0 ? r.t : MoreTitleOf(slug), Href = r.h, Body = "", Done = false });
+                    }
+                }
+                moreDiag.Add("pages: " + pages.Count);
+                moreData = new MoreData { Pages = pages, Links = links, When = DateTime.Now.ToString("o") };
+                moreSel = 0;
+                MoreSetStatus("Reading the pages\u2026");
+                if (moreNavHost != null) MoreDraw();
+
+                // read each page
+                for (int i = 0; i < pages.Count; i++)
+                {
+                    MorePage p = pages[i];
+                    MoreSetStatus("Reading " + p.Title + " (" + (i + 1) + " of " + pages.Count + ")\u2026");
+                    int seenBefore = api.SeenList().Length;
+                    try
+                    {
+                        await MoreNavigate(wv, p.Href);
+                        string text = await MoreRead(wv);
+                        p.Body = MoreClean(text, links, pages);
+                        if (p.Body.Trim().Length == 0) p.Note = "Campus showed nothing on this page.";
+                    }
+                    catch (Exception ex) { p.Note = "This page could not be read."; Log.Error("more page " + p.Title, ex); }
+                    string[] sn = api.SeenList();
+                    StringBuilder dl = new StringBuilder();
+                    for (int k = seenBefore; k < sn.Length; k++) { if (dl.Length > 0) dl.Append("; "); dl.Append(sn[k]); }
+                    string path = p.Href; try { path = new Uri(p.Href).AbsolutePath; } catch (Exception) { }
+                    moreDiag.Add(path + " -> " + p.Body.Length + " chars" + (dl.Length > 0 ? "; asked for: " + dl : ""));
+                    p.Done = true;
+                    if (moreNavHost != null) MoreDraw();
+                }
+                MoreSaveCache();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("more discover", ex);
+                moreStatus = "";
+            }
+            finally
+            {
+                try { if (w != null) w.Close(); } catch (Exception) { }
+                moreBusy = false;
+                moreStatus = "";
+                if (moreNavHost != null) MoreDraw();
+            }
+        }
+
+        // takes the portal's own menu words and page names out of a page's text
+        static string MoreClean(string text, List<MoreLink> links, List<MorePage> pages)
+        {
+            HashSet<string> skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (MoreLink l in links) skip.Add(l.Text);
+            foreach (MorePage p in pages) skip.Add(p.Title);
+            foreach (string s in new string[] { "Skip to content", "Skip to main content", "Menu", "Close", "Help", "Sign Out", "Log Out", "Back" }) skip.Add(s);
+            StringBuilder sb = new StringBuilder();
+            foreach (string raw in (text ?? "").Replace("\r", "").Split('\n'))
+            {
+                string t = raw.TrimEnd();
+                if (t.Trim().Length == 0) continue;
+                if (skip.Contains(t.Trim())) continue;
+                sb.Append(t).Append('\n');
+            }
+            return sb.ToString().Trim();
+        }
+
+        // the pretend school has no portal, so its More pages are built from sample data
+        void MoreDemo()
+        {
+            string[] names = new string[] { "Address Information", "Assessments", "Behavior", "Contact List", "Demographics", "Family Information", "Health", "Lockers", "Transportation", "IT Information", "Rolling Cum GPA" };
+            string[] keys = new string[] { "address", "assessments", "behavior", "contacts", "demographics", "family", "health", "lockers", "transportation", "itInformation", "rollingCumGpa" };
+            List<MorePage> pages = new List<MorePage>();
+            for (int i = 0; i < names.Length; i++)
+            {
+                List<KeyValuePair<string, string>> rows = new List<KeyValuePair<string, string>>();
+                try { object d = J.Parse(Demo.MoreInfo(keys[i])); if (d != null) MoreFlatten(d, "", 0, rows); } catch (Exception) { }
+                StringBuilder sb = new StringBuilder();
+                string last = null;
+                foreach (KeyValuePair<string, string> kv in rows)
+                {
+                    int bar = kv.Key.LastIndexOf('|');
+                    string g = bar >= 0 ? kv.Key.Substring(0, bar) : "";
+                    string lab = bar >= 0 ? kv.Key.Substring(bar + 1) : kv.Key;
+                    if (g != last) { if (g.Length > 0) sb.Append(g).Append('\n'); last = g; }
+                    sb.Append(lab).Append('\t').Append(kv.Value).Append('\n');
+                }
+                pages.Add(new MorePage { Title = names[i], Href = "", Body = sb.ToString().Trim(), Done = true });
+            }
+            List<MoreLink> links = new List<MoreLink>();
+            foreach (string l in new string[] { "Today", "Message Center", "Calendar", "Assignments", "Grades", "Attendance", "Schedule", "Documents" }) links.Add(new MoreLink { Text = l, Href = "" });
+            moreData = new MoreData { Pages = pages, Links = links, When = DateTime.Now.ToString("o") };
+        }
+
+        static readonly string[] MoreSkip = new string[] { "id", "personid", "links", "_links", "href", "etag", "structureid", "version", "hash", "guid", "uuid" };
+
+        static void MoreFlatten(object o, string heading, int depth, List<KeyValuePair<string, string>> rows)
+        {
+            if (depth > 4 || rows.Count > 400) return;
+            Dictionary<string, object> d = J.D(o);
+            IList l = J.L(o);
+            if (d != null)
+            {
+                foreach (KeyValuePair<string, object> kv in d)
+                {
+                    string k = kv.Key;
+                    if (Array.IndexOf(MoreSkip, k.ToLowerInvariant()) >= 0 || k.StartsWith("_")) continue;
+                    if (J.Container(kv.Value))
+                    {
+                        MoreFlatten(kv.Value, heading.Length > 0 ? heading + " › " + MoreLabel(k) : MoreLabel(k), depth + 1, rows);
+                        continue;
+                    }
+                    string v = kv.Value == null ? "" : Convert.ToString(kv.Value, System.Globalization.CultureInfo.InvariantCulture).Trim();
+                    if (v.Length == 0 || v == "null") continue;
+                    if (kv.Value is bool) v = (bool)kv.Value ? "Yes" : "No";
+                    rows.Add(new KeyValuePair<string, string>(heading + "|" + MoreLabel(k), J.StripHtml(v)));
+                }
+            }
+            else if (l != null)
+            {
+                int n = 0;
+                foreach (object item in l)
+                {
+                    n++;
+                    if (J.Container(item)) MoreFlatten(item, (heading.Length > 0 ? heading : "Item") + (l.Count > 1 ? " " + n : ""), depth + 1, rows);
+                    else if (item != null) rows.Add(new KeyValuePair<string, string>(heading + "|" + n, Convert.ToString(item, System.Globalization.CultureInfo.InvariantCulture)));
+                }
+            }
+        }
+
+        static string MoreTitleOf(string slug)
+        {
+            string[] w = slug.Split('-');
+            for (int i = 0; i < w.Length; i++) if (w[i].Length > 0) w[i] = char.ToUpperInvariant(w[i][0]) + w[i].Substring(1);
+            return string.Join(" ", w);
+        }
+
+        static string MoreLabel(string key)
+        {
+            string s = Regex.Replace(key, "([a-z0-9])([A-Z])", "$1 $2").Replace('_', ' ').Trim();
+            if (s.Length == 0) return key;
+            return char.ToUpperInvariant(s[0]) + s.Substring(1);
+        }
+    }
+}
