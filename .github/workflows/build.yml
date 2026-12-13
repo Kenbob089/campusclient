@@ -57,12 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $exe = "dist/Noctua.exe"
           $title = "Noctua v$env:NOCTUA_VERSION"
-          # "latest" is what Noctua and the installer read. "wpf-latest" is kept as a copy only so copies from before v1.0.36 can still update.
-          foreach ($tag in @("latest", "wpf-latest")) {
-            gh release delete $tag --yes --cleanup-tag 2>$null
-            $global:LASTEXITCODE = 0
-            gh release create $tag $exe dist/version.txt dist/changelog.txt --title $title --notes-file dist/release-notes.md
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-          }
+          gh release delete latest --yes --cleanup-tag 2>$null
+          $global:LASTEXITCODE = 0
+          gh release create latest dist/Noctua.exe dist/version.txt dist/changelog.txt --title $title --notes-file dist/release-notes.md
+          if ($LASTEXITCODE -ne 0) { exit 1 }
