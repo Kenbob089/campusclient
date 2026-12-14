@@ -1,0 +1,276 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
+
+namespace CampusMidnight
+{
+    // The sign-in screen: the form on the left in a see-through card, help and the school's own announcements on the right.
+    partial class MainWindow
+    {
+        StackPanel loginRight;
+        string noticeKey = "", noticeText = "";
+
+        static Color WithA(Color c, byte a) { c.A = a; return c; }
+
+        void ShowLogin(string message)
+        {
+            if (fsOn) ExitFs(false);
+            root.Children.Clear();
+            root.ColumnDefinitions.Clear();
+            root.RowDefinitions.Clear();
+            sidebar = null; pageHost = null; topAvatar = null; whoBlock = null; stampBlock = null; studentSeg = null; termButton = null;
+
+            Grid stage = new Grid();
+            stage.SetResourceReference(Grid.BackgroundProperty, "Bg0");
+            stage.ClipToBounds = true;
+            // soft light pools behind the cards give the glass something to show
+            stage.Children.Add(Pool(Theme.Acc, 90, HorizontalAlignment.Left, VerticalAlignment.Top, new Thickness(-260, -240, 0, 0), 980));
+            stage.Children.Add(Pool(Theme.Gradient ? Theme.Acc2 : Theme.Acc, 70, HorizontalAlignment.Right, VerticalAlignment.Bottom, new Thickness(0, 0, -280, -300), 1000));
+
+            Grid split = new Grid();
+            split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            split.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            bool dark = Theme.Dark;
+            Brush fieldBg = new SolidColorBrush(dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(120, 255, 255, 255));
+            Brush fieldLine = new SolidColorBrush(dark ? Color.FromArgb(64, 255, 255, 255) : Color.FromArgb(70, 0, 0, 0));
+            Brush glass = new SolidColorBrush(dark ? WithA(Theme.Bg2, 120) : Color.FromArgb(140, 255, 255, 255));
+            Brush glassLine = new SolidColorBrush(dark ? Color.FromArgb(48, 255, 255, 255) : Color.FromArgb(60, 255, 255, 255));
+
+            // ---------------- left: sign in
+            StackPanel col = new StackPanel();
+            Border card = UI.Card(col, 34);
+            card.Background = glass;
+            card.BorderBrush = glassLine;
+            card.Width = 452;
+            card.VerticalAlignment = VerticalAlignment.Center;
+            card.HorizontalAlignment = HorizontalAlignment.Center;
+            card.CornerRadius = new CornerRadius(22);
+            card.Resources["FieldBg"] = fieldBg;
+            card.Resources["FieldLine"] = fieldLine;
+
+            Grid brand = UI.Cols(0, 1);
+            UIElement mark = AppMark(58);
+            ((FrameworkElement)mark).VerticalAlignment = VerticalAlignment.Center;
+            UI.At(brand, mark, 0);
+            StackPanel bt = new StackPanel();
+            bt.VerticalAlignment = VerticalAlignment.Center;
+            bt.Margin = new Thickness(16, 0, 0, 0);
+            bt.Children.Add(UI.Text("Noctua", 28, "T1", true));
+            bt.Children.Add(UI.Text("Sign in with your Campus username and password.", 12.5, "T2", false));
+            UI.At(brand, bt, 1);
+            brand.Margin = new Thickness(0, 0, 0, 26);
+            col.Children.Add(brand);
+
+            urlBox = UI.Input("https://yourdistrict.infinitecampus.org/campus/portal/students/yourdistrict.jsp", cfg.Url);
+            userBox = UI.Input("", cfg.User);
+            passBox = new PasswordBox();
+            cookieBox = UI.Input("In your browser, signed in to Campus: press F12, open Network, click any request to your Campus address, and copy the \"cookie\" request header.", "");
+            cookieBox.AcceptsReturn = false;
+            cookieBox.TextWrapping = TextWrapping.Wrap;
+            cookieBox.Height = 100;
+            cookieBox.VerticalContentAlignment = VerticalAlignment.Top;
+            cookieBox.Padding = new Thickness(12, 10, 12, 10);
+            userBox.Tag = "Your Campus username";
+            urlBox.Height = 44; userBox.Height = 44; passBox.Height = 44;
+            col.Children.Add(Field("YOUR CAMPUS SIGN-IN LINK", urlBox));
+            if (!cookieMode)
+            {
+                col.Children.Add(Field("USERNAME", userBox));
+                col.Children.Add(Field("PASSWORD", passBox));
+            }
+            else col.Children.Add(Field("PASTE YOUR SESSION COOKIE", cookieBox));
+
+            stayBox = new CheckBox();
+            stayBox.Content = "Stay signed in on this PC";
+            stayBox.IsChecked = cfg.Stay;
+            stayBox.Margin = new Thickness(0, 4, 0, 14);
+            if (!cookieMode) col.Children.Add(stayBox);
+
+            loginMsg = UI.Wrap(message ?? "", 12.5, "Bad");
+            loginMsg.Margin = new Thickness(0, 0, 0, 10);
+            col.Children.Add(loginMsg);
+
+            signInBtn = UI.Btn("Sign in", "Pill", delegate { DoSignIn(); });
+            signInBtn.Height = 46;
+            signInBtn.FontSize = 14.5;
+            signInBtn.Opacity = 0.92;
+            col.Children.Add(signInBtn);
+
+            Button alt = UI.Btn(cookieMode ? "Back to username and password" : "My school uses Google or Microsoft sign-in", "Flat", delegate
+            {
+                cfg.Url = urlBox.Text;
+                cookieMode = !cookieMode;
+                ShowLogin(null);
+            });
+            alt.Padding = new Thickness(10, 8, 10, 8);
+            alt.HorizontalAlignment = HorizontalAlignment.Center;
+            alt.Margin = new Thickness(0, 10, 0, 0);
+            alt.Foreground = (Brush)Application.Current.Resources["AccText"];
+            col.Children.Add(alt);
+
+            TextBlock fine = UI.Wrap("Your password goes only to your school's Campus server. It is saved only if you tick Stay signed in, and then it is encrypted for this Windows account.", 11.5, "T3");
+            fine.Margin = new Thickness(0, 12, 0, 0);
+            fine.TextAlignment = TextAlignment.Center;
+            col.Children.Add(fine);
+
+            ScrollViewer leftScroll = UI.Scroll(card);
+            leftScroll.VerticalContentAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(leftScroll, 0);
+            split.Children.Add(leftScroll);
+
+            // ---------------- right: help and the school's announcements
+            loginRight = new StackPanel();
+            Border rcard = new Border();
+            rcard.Background = glass;
+            rcard.BorderBrush = glassLine;
+            rcard.BorderThickness = new Thickness(1);
+            rcard.CornerRadius = new CornerRadius(22);
+            rcard.Padding = new Thickness(34);
+            rcard.Width = 452;
+            rcard.VerticalAlignment = VerticalAlignment.Center;
+            rcard.HorizontalAlignment = HorizontalAlignment.Center;
+            rcard.Child = loginRight;
+            ScrollViewer rightScroll = UI.Scroll(rcard);
+            rightScroll.VerticalContentAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(rightScroll, 1);
+            split.Children.Add(rightScroll);
+            BuildHelpPanel();
+
+            // narrow window: the form takes the whole width
+            stage.SizeChanged += delegate
+            {
+                bool narrow = stage.ActualWidth < 1000;
+                rightScroll.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+                Grid.SetColumnSpan(leftScroll, narrow ? 2 : 1);
+            };
+
+            stage.Children.Add(split);
+            stage.PreviewKeyDown += delegate(object s, KeyEventArgs e) { if (e.Key == Key.Enter && !busy && !(e.OriginalSource is Button)) { e.Handled = true; DoSignIn(); } };
+
+            // the help links and announcements follow the sign-in link as it is typed or pasted
+            System.Windows.Threading.DispatcherTimer t = new System.Windows.Threading.DispatcherTimer();
+            t.Interval = TimeSpan.FromMilliseconds(700);
+            t.Tick += delegate { t.Stop(); BuildHelpPanel(); LoadSchoolNotice(); };
+            urlBox.TextChanged += delegate { t.Stop(); t.Start(); };
+            urlBox.LostFocus += delegate { BuildHelpPanel(); LoadSchoolNotice(); };
+
+            root.Children.Add(stage);
+            UI.FadeIn(card);
+            if (cfg.Url != null && cfg.Url.Length > 0) LoadSchoolNotice();
+        }
+
+        static UIElement Pool(Color c, byte alpha, HorizontalAlignment ha, VerticalAlignment va, Thickness m, double size)
+        {
+            Ellipse e = new Ellipse();
+            e.Width = size; e.Height = size;
+            e.HorizontalAlignment = ha; e.VerticalAlignment = va; e.Margin = m;
+            e.IsHitTestVisible = false;
+            RadialGradientBrush rb = new RadialGradientBrush();
+            const int N = 10;
+            for (int i = 0; i <= N; i++)
+            {
+                double x = (double)i / N;
+                double k = (1 - x) * (1 - x);      // eased falloff: no visible ring
+                rb.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(alpha * k), c.R, c.G, c.B), x));
+            }
+            e.Fill = rb;
+            return e;
+        }
+
+        string ForgotUrl(bool password)
+        {
+            string origin, app, portal, err;
+            if (urlBox == null || !Api.ParseLoginUrl(urlBox.Text, out origin, out app, out portal, out err)) return "";
+            return origin + "/campus/apps/portal/authentication/" + (password ? "resetPassword" : "forgotUsername") + "/" + app + "/" + (portal == "parents" ? "parents" : "students");
+        }
+
+        void BuildHelpPanel()
+        {
+            if (loginRight == null) return;
+            loginRight.Children.Clear();
+            loginRight.Children.Add(UI.Text("Need a hand signing in?", 22, "T1", true));
+            string fu = ForgotUrl(false), fp = ForgotUrl(true);
+            TextBlock how = UI.Wrap(fu.Length > 0 ? "These open your school's own Campus page in your browser." : "Enter your school's sign-in link on the left and the reset links for your school show up here.", 13, "T2");
+            how.Margin = new Thickness(0, 6, 0, 16);
+            loginRight.Children.Add(how);
+            StackPanel links = new StackPanel();
+            links.Orientation = Orientation.Horizontal;
+            Button b1 = UI.Btn("Forgot username", "Ghost", delegate { OpenLoginHelp(ForgotUrl(false)); });
+            Button b2 = UI.Btn("Forgot password", "Ghost", delegate { OpenLoginHelp(ForgotUrl(true)); });
+            b2.Margin = new Thickness(8, 0, 0, 0);
+            b1.IsEnabled = fu.Length > 0; b2.IsEnabled = fp.Length > 0;
+            links.Children.Add(b1);
+            links.Children.Add(b2);
+            loginRight.Children.Add(links);
+            if (noticeText.Length > 0)
+            {
+                loginRight.Children.Add(UI.Margin(UI.Text("FROM YOUR SCHOOL", 11.5, "T3", true), 2, 26, 0, 8));
+                Border n = new Border();
+                n.CornerRadius = new CornerRadius(12);
+                n.Padding = new Thickness(16);
+                n.SetResourceReference(Border.BackgroundProperty, "AccDeep");
+                n.Child = UI.Wrap(noticeText, 13.5, "T1");
+                loginRight.Children.Add(n);
+            }
+        }
+
+        void OpenLoginHelp(string url)
+        {
+            if (url.Length == 0) return;
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch (Exception) { }
+        }
+
+        // the school's sign-in page is opened in a hidden window to read the announcements it shows
+        const string NoticeScript = "(function(){function n(s){return (s||'').replace(/\\u00a0/g,' ').trim();}var els=document.querySelectorAll('h1,h2,h3,h4,h5,div,span,p');"
+            + "for(var i=0;i<els.length;i++){var e=els[i];var t=n(e.innerText);if(!/^announcements?$/i.test(t))continue;var c=e.parentElement;"
+            + "for(var u=0;u<5&&c;u++,c=c.parentElement){var full=n(c.innerText);if(full.length>t.length+15){if(/password/i.test(full)&&/username/i.test(full)&&full.length>600)return '';return full.replace(/^announcements?\\s*/i,'').trim().substring(0,2500);}}}return '';})()";
+
+        async void LoadSchoolNotice()
+        {
+            string origin, app, portal, err;
+            if (urlBox == null || !Api.ParseLoginUrl(urlBox.Text, out origin, out app, out portal, out err)) return;
+            string key = origin + "|" + app;
+            if (key == noticeKey) return;
+            noticeKey = key;
+            noticeText = "";
+            Window w = null;
+            try
+            {
+                w = new Window();
+                w.Width = 1100; w.Height = 800;
+                w.WindowStartupLocation = WindowStartupLocation.Manual;
+                w.Left = -12000; w.Top = -12000;
+                w.ShowInTaskbar = false; w.ShowActivated = false; w.WindowStyle = WindowStyle.None;
+                WebView2 wv = new WebView2();
+                w.Closed += delegate { KillWeb(wv); };
+                w.Content = wv;
+                w.Show();
+                CoreWebView2Environment env = await CoreWebView2Environment.CreateAsync(null, System.IO.Path.Combine(Disk.Dir(), "webview-login"));
+                await wv.EnsureCoreWebView2Async(env);
+                TaskCompletionSource<bool> done = new TaskCompletionSource<bool>();
+                wv.CoreWebView2.NavigationCompleted += delegate { done.TrySetResult(true); };
+                wv.CoreWebView2.Navigate(urlBox.Text.Trim());
+                await Task.WhenAny(done.Task, Task.Delay(15000));
+                string found = "";
+                for (int i = 0; i < 8 && found.Length == 0; i++)
+                {
+                    await Task.Delay(900);
+                    string raw = await wv.CoreWebView2.ExecuteScriptAsync(NoticeScript);
+                    found = System.Text.Json.JsonSerializer.Deserialize<string>(raw) ?? "";
+                }
+                if (key == noticeKey) { noticeText = found; BuildHelpPanel(); }
+            }
+            catch (Exception ex) { Log.Error("school notice", ex); }
+            finally { try { if (w != null) w.Close(); } catch (Exception) { } }
+        }
+    }
+}
