@@ -1,0 +1,109 @@
+v1.0.38
+- Fixed a crash when opening Noctua from the tray menu after it had started hidden or minimized. Left-clicking the tray icon now opens Noctua too.
+- New sign-in screen: a see-through card with see-through fields on the left, and on the right help with signing in: Forgot username and Forgot password buttons that open your school's own Campus pages, plus your school's sign-in announcements when it has any. Narrow windows show just the form.
+- Themes: Saffron, Matcha, Steel, Sunrise and Nightfall are removed (a saved one falls back to Midnight). Aurora is now the green Verdant.
+- New Adaptive accent option for Midnight and Daylight in Settings: grades and statuses use colours that match what they mean, while buttons stay white or black.
+- Gradients are smoother: the page background is dithered so it no longer shows bands, and button and card gradients use more steps.
+- Light mode and Daylight use a slightly deeper background so the white cards stand out.
+- Search box hints no longer drop to the bottom of the box.
+
+v1.0.37.3
+- More pages: Campus's "no data to display" and "tool is unavailable" notices are no longer shown as page content, duplicate pages are merged into one, and Quick links now lists the links your school put in the Quick links block of the More page.
+- The contact list is a real page again: a search box and a card for each contact (name, relationship, phone and so on).
+- Assignment search takes tags: type grade:60% (also grade:>80, grade:50-70), status:missing, class:math, category:quiz or due:week followed by a space and it becomes a removable chip next to the search box that filters the list.
+- Hint text in every text box is lined up with where typing starts, measured from the real caret position.
+
+v1.0.37.2
+- The More pages window now uses Campus's real More page addresses: Address Information, Assessments, Behavior, Contact List, Demographics, Family Information, Health, Lockers and Transportation, plus any custom tabs your school added (found on the More page itself).
+- Diagnostics now has a "More pages" section showing what each page returned and which addresses it asked for.
+
+v1.0.37.1
+- Fixed a crash that could close Noctua on its own after a Campus window had been open (an unused web view was cleaned up too late).
+- The More pages window now finds the pages itself: it opens your Campus portal in the background, looks inside the More menu, reads every page it finds and shows the text. The quick links are your Campus menu's own links. Results are saved, so it opens instantly next time, and "Look again" refreshes them.
+- Assignment comment card sits lower, level with the grade. The date headers now have a calendar icon, the document categories a tag icon, and there is more room above "Show all quarters".
+- Document icons are smaller. Search text now starts where the hint text starts, closer to the magnifier. Dividers use exactly one screen pixel so they all look the same.
+
+v1.0.37
+- Updating has its own page: the new version and what changed on the left, the download progress at the bottom, and a softly pulsing background. The download no longer freezes the window.
+- Automatic updates now trigger when you're away from Noctua itself (3 minutes without using it, or 1 minute in the background or tray), not only when the whole PC is idle.
+- Notifications show an icon for what they are, are checked every 15 seconds and on returning to the window, and tell you what turned up while Noctua was closed.
+- Message pictures show in messages. The title and date no longer repeat inside a message or its preview. The message list shows the date under the title with an arrow on the right.
+- Documents: cleaner page icons, school years and categories now look like groups and subgroups, an arrow replaces "click to open", and attendance rows have the arrow too.
+- Assignments: the comment sits on the right in a chat-bubble card, "Late" is coloured, an arrow replaces "click one for details", search has a magnifier icon, and dividers are all the same thickness.
+- The More pages window is remade with a page list on the left and quick links under it.
+- Fixed classes missing from the schedule on some days. The Now day card says just "Day" when there is no letter. Class cards show the grade in a coloured pill.
+- Full screen: the "no schedule" message is large and centred with no box; the Info tip sits higher. Touch screens: drag to scroll and swipe between full screen pages.
+- Open Campus from an assignment now lands on the Assignments page. The grades page no longer has the GPA footnote.
+
+v1.0.36
+- The notification panel opens right under the bell again.
+- Assignments show the teacher's comment beside the name (shortened if long), and the search is faster.
+- Documents have file-type icons, are grouped by school year and category, and open in the middle of the Noctua window.
+- New "More pages" window (3-dot menu) with the Campus More tabs, such as address, health, lockers and transportation, plus quick links.
+- Inbox messages keep links, bold, italics and bullet points, and no longer repeat the title and date.
+- Smarter day detection for half days, early dismissals and delayed openings, even when the letter comes after the name.
+- Setup fills in your classes from Campus by itself, and the rotating periods settings are easier to understand.
+- Period names now default to Periods. The app icon can only be changed with special features on.
+- Taskbar icon fix. The Now day card no longer has parentheses.
+
+v1.0.35.1 (bug fix)
+- The update check and download hand their results to the screen on the right thread, so the Updates section always refreshes.
+
+v1.0.35
+- What's new (this list) in Settings > Updates and in the installer.
+- Documents open in their own windows, so you can have several open at once.
+- Versions show the bug fix number (for example 1.0.35.1). The Updates section says "installed" correctly for a copy put in place by the installer.
+- Update check shows the real reason when it cannot reach GitHub. The auto-update option has shorter wording.
+- In full screen Now mode you get a notification that an update is ready instead of an automatic update.
+
+v1.0.34 (new installer and updates)
+- Settings has an Updates section: version, check now, update now, and an option to update automatically when you are not using Noctua.
+- Noctua checks for updates every 10 minutes and tells you when one is available. Auto-update restarts Noctua by itself and shows "Update complete".
+- In full screen Now mode you get a notification instead of an automatic update.
+- Noctua installed with the new installer keeps its data in its own Data folder next to the app.
+
+v1.0.33.2 (bug fix)
+- Demo: a new item every 5 refreshes. Opening the notification menu clears pop-up notifications. Full screen clock and bell share one row (same height, clock does not move when the bell is on).
+
+v1.0.33.1 (bug fix)
+- Full screen: scroll wheel / two-finger swipe moves between the time-left page and the schedule; the notification button is now the app's normal bell and panel.
+- Demo accounts: realistic assignment names, a new assignment/grade only every so often (not every refresh), more messages, and whole-day absences so "days absent" shows something.
+
+v1.0.33
+- Full screen: optional notification button (top right, off by default; setting in full screen General page). The clock stays to its left. Click it for a list of recent notifications.
+- Tour tips for Menu moved down a little and Info moved up.
+
+v1.0.32
+- Full screen: notifications appear top right (under the clock when it is there); test notification button when special features are on.
+- Tour tips sit higher, Skip has more room and is hidden on the last tip. Clock tucks above the up arrow on the schedule screen.
+
+v1.0.31.6 (bug fix)
+- Full screen settings panel keeps one size; theme previews and the full screen colours refresh when mode or accent changes; clock is smaller.
+
+v1.0.31.5 (bug fix)
+- Full screen settings: pages listed on the left, settings on the right; clock location is a drop-down; Themes page is now Appearance (with light/dark mode).
+- Drop-down menu dividers follow the theme. "Open original Campus site" is now "Open Campus".
+
+v1.0.31.4 (bug fix)
+- Full screen menu has a Settings button: popup with General (Show clock, Clock location) and Themes pages.
+
+v1.0.31.3 (bug fix)
+- Days absent counts only days when every class scheduled that day was missed.
+- Full screen schedule: class titles slightly smaller, a bit more space between rows.
+
+v1.0.31.2 (bug fix)
+- Full screen tour: the Next / Skip / Done buttons work after "Show me around".
+
+v1.0.31.1 (bug fixes)
+- Full screen tour moves to each piece (menu, info, arrow) with no dark background after the first card.
+- Full screen schedule is large and fills the screen, no box.
+- "Show days absent instead of number of total absences" has its own Attendance section in Settings.
+
+v1.0.31
+- Attendance: one-letter statuses (U, E, X) become words and land in the right row; table corners fixed; Settings toggle "days absent".
+- Now page full screen mode (F11): big time-left card, menu (bottom left), info widget (bottom right), schedule below (arrow), first-use welcome tour, exit hint.
+
+v1.0.30
+- Documents show a file-type icon and name the type; they open in the Campus web window.
+- Attendance has its own icon. Demo accounts have attendance data (demo2 has plenty) and more demo documents.
+- New countdowns can use school days only.
