@@ -23,6 +23,12 @@ jobs:
       - name: Publish the installer as one exe
         run: dotnet publish installer/NoctuaSetup.csproj -c Release -o dist-setup
 
+      - name: Write installer-version.txt (Noctua reads it to keep its Uninstall.exe current)
+        shell: pwsh
+        run: |
+          $v = (Select-Xml -Path installer/NoctuaSetup.csproj -XPath '//Version').Node.InnerText.Trim()
+          Set-Content -Path dist-setup/installer-version.txt -Value $v -NoNewline
+
       - name: Keep it as a build artifact
         uses: actions/upload-artifact@v4
         with:
@@ -36,4 +42,4 @@ jobs:
         run: |
           gh release delete installer-latest --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create installer-latest dist-setup/NoctuaSetup.exe --title "Noctua installer" --notes "Per-user installer. Downloads the newest Noctua from the latest release, adds Start menu and desktop shortcuts, and registers an uninstaller. No administrator rights needed."
+          gh release create installer-latest dist-setup/NoctuaSetup.exe dist-setup/installer-version.txt --title "Noctua installer" --notes "Per-user installer. Downloads the newest Noctua from the latest release, adds Start menu and desktop shortcuts, and registers an uninstaller. No administrator rights needed."
