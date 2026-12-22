@@ -42,9 +42,17 @@ jobs:
           if ($notes.Count -gt 0 -and $notes[0] -match '^v\d') { $notes = $notes[1..($notes.Count - 1)] }
           if ($notes.Count -eq 0) { $notes = @("Noctua $v") }
           $notes += ""
-          $notes += "Download **Noctua.exe**, or use the installer from the installer-latest release."
+          # a version like 1.0.43-beta.1 goes to the "beta" pre-release and leaves "latest" alone
+          if ($v -match '-beta') {
+            $notes += "**This is a beta.** Download **Noctua.exe**, or turn on beta updates in Noctua (special features must be on)."
+            $tag = "beta"
+          } else {
+            $notes += "Download **Noctua.exe**, or use the installer from the installer-latest release."
+            $tag = "latest"
+          }
           Set-Content -Path dist/release-notes.md -Value ($notes -join "`n") -Encoding utf8
           Add-Content -Path $env:GITHUB_ENV -Value "NOCTUA_VERSION=$v"
+          Add-Content -Path $env:GITHUB_ENV -Value "NOCTUA_TAG=$tag"
 
       - name: Keep the exe as a build artifact
         uses: actions/upload-artifact@v4
@@ -52,13 +60,15 @@ jobs:
           name: Noctua
           path: dist/*.exe
 
-      - name: Publish the "latest" release
+      - name: Publish the "latest" or "beta" release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $title = "Noctua v$env:NOCTUA_VERSION"
-          gh release delete latest --yes --cleanup-tag 2>$null
+          $tag = $env:NOCTUA_TAG
+          $title = "Noctua v" + ($env:NOCTUA_VERSION -replace '-beta\.', ' beta ')
+          gh release delete $tag --yes --cleanup-tag 2>$null
           $global:LASTEXITCODE = 0
-          gh release create latest dist/Noctua.exe dist/version.txt dist/changelog.txt --title $title --notes-file dist/release-notes.md
+          if ($tag -eq "beta") { $kind = @("--prerelease", "--latest=false") } else { $kind = @("--latest") }
+          gh release create $tag dist/Noctua.exe dist/version.txt dist/changelog.txt --title $title --notes-file dist/release-notes.md @kind
           if ($LASTEXITCODE -ne 0) { exit 1 }
