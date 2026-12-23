@@ -29,8 +29,14 @@ jobs:
           # the version comes from the project file and the notes from the newest block of the changelog, so nothing here changes per release
           $v = (Select-Xml -Path wpf/CampusMidnight.csproj -XPath '//Version').Node.InnerText.Trim()
           Set-Content -Path dist/version.txt -Value $v -NoNewline
-          Copy-Item wpf/CHANGELOG.txt dist/changelog.txt
           $lines = Get-Content wpf/CHANGELOG.txt
+          # a stable release leaves the beta entries out of the published list, so older copies of Noctua don't show them either
+          $skip = $false
+          $public = foreach ($l in $lines) {
+            if ($l -match '^v\d') { $skip = ($v -notmatch '-beta') -and ($l -match '-beta') }
+            if (-not $skip) { $l }
+          }
+          Set-Content -Path dist/changelog.txt -Value $public -Encoding utf8
           $notes = @()
           $started = $false
           foreach ($l in $lines) {
